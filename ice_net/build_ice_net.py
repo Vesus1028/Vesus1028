@@ -409,10 +409,10 @@ HOOP_R = 0.034
 CORD_R = 0.0088
 
 
-def net_graph(rng, game=False):
+def net_graph(rng, game=False, counts=None):
     """Knotted diamond mesh, narrowing in steps like a hand made bag, then
     relaxed under gravity so that it hangs instead of being a perfect cone."""
-    counts = [32] * 6 + [20] * 4 + [10] * 3 if game else [48] * 8 + [32] * 6 + [16] * 3
+    counts = counts or ([32] * 6 + [20] * 4 + [10] * 3 if game else [48] * 8 + [32] * 6 + [16] * 3)
     rows = len(counts)
     pos, idx, row_of, start = [], [], [], 0
     for i, c in enumerate(counts):
