@@ -19,11 +19,11 @@ from build_hatchery import A, ss
 from eye_table import BOX, HOLD, N
 
 # iris near the pupil, iris outside, pupil size, pupil width (1 round, less = cat like)
-EYES = {"raro": ((0.35, 0.85, 1.0), (0.02, 0.16, 0.95), 0.40, 1.0),
-        "epico": ((0.72, 0.20, 1.0), (0.22, 0.0, 0.75), 0.33, 1.0),
-        "lendario": ((1.0, 0.78, 0.03), (1.0, 0.33, 0.0), 0.17, 1.0),
-        "mitico": ((1.0, 0.30, 0.08), (0.75, 0.0, 0.01), 0.42, 0.30),
-        "secreto": ((0.10, 0.95, 0.95), (0.85, 0.04, 0.80), 0.24, 1.0)}
+EYES = {"raro": ((0.35, 0.85, 1.0), (0.02, 0.16, 0.95), 0.60, 1.0),
+        "epico": ((0.72, 0.20, 1.0), (0.22, 0.0, 0.75), 0.56, 1.0),
+        "lendario": ((1.0, 0.74, 0.02), (1.0, 0.40, 0.0), 0.42, 1.0),
+        "mitico": ((1.0, 0.10, 0.03), (0.70, 0.0, 0.02), 0.56, 1.0),
+        "secreto": ((0.03, 0.90, 0.90), (0.85, 0.04, 0.80), 0.54, 1.0)}
 R = 0.185
 
 
@@ -39,16 +39,19 @@ def eye_material(name):
     size.outputs[0].default_value = pupil
     px = m("DIVIDE", x, wide)
     pr = m("SQRT", m("ADD", m("MULTIPLY", px, px), m("MULTIPLY", z, z)))
-    if wide < 1:                                 # pointed ends
-        pr = m("ADD", m("ABSOLUTE", px), m("MULTIPLY", m("MULTIPLY", z, z), 1 / pupil))
     d = n.new("VectorMath", {"operation": "NORMALIZE"}, i0=n.new("CombineXYZ", X=x, Z=z).outputs[0]).outputs[0]
     ray = n.new("CombineXYZ", X=n.new("SeparateXYZ", Vector=d).outputs[0], Y=m("MULTIPLY", r, 0.22), Z=n.new("SeparateXYZ", Vector=d).outputs[2]).outputs[0]
-    fib = n.rng(n.noise(ray, 11, 4, 0.7), 0.32, 0.68, 0.25, 1.25)
-    c = h.blend(n, n.rng(r, 0.28, 0.80, 0, 1), c0, c1)
+    fib = n.rng(n.noise(ray, 6, 2, 0.5), 0.30, 0.70, 0.78, 1.10)
+    c = h.blend(n, n.rng(r, 0.52, 0.90, 0, 1), c0, c1)
     edge = n.rng(r, 0.76, 0.93, 1, 0.0)
     hole = n.rng(m("SUBTRACT", pr, size.outputs[0]), 0.0, 0.035, 0, 1)
     k = m("MULTIPLY", m("MULTIPLY", fib, edge), hole)
-    c = h.blend(n, k, (0.002, 0.002, 0.006), c)
+    c = h.blend(n, k, h.blend(n, hole, (0.006, 0.005, 0.020), tuple(v * 0.22 for v in c1)), c)
+    front = n.rng(o.outputs[1], -0.02, 0.0, 1, 0)
+    for cx, cz, rad in ((-0.27, 0.30, 0.185), (0.27, -0.24, 0.085), (0.08, 0.40, 0.045)):   # friendly sparkles
+        q = m("SQRT", m("ADD", m("POWER", m("ABSOLUTE", m("SUBTRACT", x, cx)), 2.0), m("POWER", m("ABSOLUTE", m("SUBTRACT", z, cz)), 2.0)))
+        dot = m("MULTIPLY", n.rng(q, rad - 0.02, rad + 0.01, 1, 0), front)
+        c, k = h.blend(n, dot, c, (1.0, 1.0, 1.0)), m("MAXIMUM", k, m("MULTIPLY", dot, 2.2))
     p = n.new("BsdfPrincipled", Base_Color=c, Roughness=0.08)
     n.set(p, "Coat Weight", 1.0)
     n.set(p, "Coat Roughness", 0.02)
@@ -118,7 +121,7 @@ def main():
     # Head of the chick: plumage, eye and lids
     head = h.empty("PeekHead", (0, 0, 0), egg)
     pl = h.Geo()
-    skin = A(0.05, 0.04, 0.32)
+    skin = A(0.16, 0.22, 0.75)
     b, c = np.linspace(0.02, 3.12, 18), np.arange(28) / 28 * h.TAU
     ball = lambda r: [[(r * math.sin(i) * math.cos(j), r * math.sin(i) * math.sin(j), r * math.cos(i)) for j in c] for i in b]
     pl.grid(np.array(ball(1.0)) * A(0.335, 0.30, 0.37) + A(0, 0.03, 0.04), skin, True)
@@ -128,7 +131,7 @@ def main():
             t = (i + 0.5 * (ring % 2)) / n * h.TAU
             d = A(math.cos(t), 0, math.sin(t))
             y = -0.02 - 0.050 * ring
-            col = h.mix(h.INDIGO, h.BLUE if ring < 3 else h.CYAN, h.rng.uniform(0.2, 0.6))
+            col = h.mix(h.INDIGO, h.BLUE if ring < 3 else h.CYAN, h.rng.uniform(0.5, 0.95))
             pl.feather(eye_c + d * r + A(0, 0.115 + y, 0), d + A(0, 0.45, 0), A(0, -1, 0) + d * 0.4, ln, 0.040 - 0.006 * ring, col * 0.7, col, 0.15, 6, h.rng.uniform(-0.15, 0.15), h.mix(col, h.CYAN, 0.4))
     pl.build("PeekPlumage", mt["Feather"], head)
     look = h.empty("Look", eye_c, head)
@@ -140,27 +143,28 @@ def main():
         g = h.Geo()
         bb = np.linspace(0.02, math.pi / 2, 12)
         P = [[(rr * math.sin(i) * math.cos(j), rr * math.sin(i) * math.sin(j), s * rr * math.cos(i)) for j in c] for rr, ii in ((R * 1.075, bb), (R * 1.02, bb[::-1])) for i in ii]
-        g.grid(P, h.mix(h.INDIGO, h.BLUE, 0.25), True)
+        g.grid(P, h.mix(h.BLUE, h.CYAN, 0.45), True)
         o = g.build(f"PeekLid{s}", mt["Skin"], head)
         o.location = eye_c
         lids.append((s, o))
     opened = ss(1.38, 1.60, T) * (1 - 1.0 * np.exp(-((T - 1.86) / 0.050) ** 2)) * (1 - np.exp(-((T - 2.86) / 0.055) ** 2)) * (1 - ss(3.08, 3.20, T))
-    wide = 1 + 0.18 * ss(2.42, 2.52, T)
+    smile = ss(2.50, 2.72, T) * (1 - ss(3.02, 3.12, T))       # the lower lid rises as in a smile
+    wide = 1 + 0.05 * ss(2.42, 2.55, T)
     for s, o in lids:
-        ang = math.radians(44 if s > 0 else 36) * opened * wide
+        ang = math.radians(56 if s > 0 else 40) * opened * wide - (0 if s > 0 else math.radians(17) * smile)
         key(o, "rotation_euler", F, np.c_[-s * ang, 0 * T, 0 * T])
-    yaw = -0.42 * ss(1.62, 1.72, T) + 0.86 * ss(1.98, 2.10, T) - 0.44 * ss(2.36, 2.46, T)
+    yaw = -0.24 * ss(1.60, 1.76, T) + 0.48 * ss(1.94, 2.14, T) - 0.24 * ss(2.30, 2.46, T)
     key(eye, "rotation_euler", F, np.c_[0.05 * ss(1.6, 1.7, T) - 0.10 * ss(2.36, 2.46, T), 0 * T, yaw])
     size = EYES[args.rarity][2]
-    key(eye.data.materials[0].node_tree, 'nodes["Pupil"].outputs[0].default_value', F, size * (1.45 - 0.45 * ss(2.46, 2.62, T) + 0.03 * np.sin(T * 9)))
+    key(eye.data.materials[0].node_tree, 'nodes["Pupil"].outputs[0].default_value', F, size * (0.86 + 0.16 * ss(2.44, 2.74, T) + 0.015 * np.sin(T * 9)))
     key(head, "location", F, np.c_[0 * T, 0.10 * (1 - ss(1.1, 1.5, T)) + 0.08 * ss(3.1, 3.25, T), -0.03 * (1 - ss(1.1, 1.5, T)) + 0.004 * np.sin(T * 5)])
     lamp = bpy.data.lights.new("PeekLight", "POINT")
-    lamp.color, lamp.shadow_soft_size = EYES[args.rarity][0], 0.05
+    lamp.color, lamp.shadow_soft_size = (1.0, 0.80, 0.55), 0.08
     lo = bpy.data.objects.new("PeekLight", lamp)
     sc.collection.objects.link(lo)
     lo.parent, lo.location, lo.visible_camera = egg, (0, -0.47, 0.17), False
     lo.visible_glossy = False
-    key(lamp, "energy", F, 1.1 * opened)
+    key(lamp, "energy", F, 2.2 * opened)
     vis = np.where((T > 0.40) & (T < 3.42), 1.0, 1e-4)
     key(head, "scale", F, np.repeat(vis[:, None], 3, 1))
 

@@ -63,16 +63,16 @@ def main():
     def tone(tt, t0, fs, dec=1.6):
         x = np.clip(tt - t0, 0, None)
         return sum(np.sin(2 * np.pi * f * x + 0.4 * np.sin(2 * np.pi * f * 2.01 * x) * np.exp(-4 * x)) for f in fs) / len(fs) * np.exp(-dec * x) * np.minimum(1, x * 60) * (tt >= t0)
-    hush = 0.10 * np.sin(2 * np.pi * 41 * t) + 0.05 * np.sin(2 * np.pi * 61.5 * t + np.sin(t * 2))
+    hush = 0.04 * np.sin(2 * np.pi * 41 * t) + 0.05 * np.sin(2 * np.pi * 61.5 * t + np.sin(t * 2))
     creak = r.normal(size=len(t)) * np.clip(np.sin(2 * np.pi * (38 * t + 14 * t * t)), 0, 1) ** 6 * 0.10 * (ss(0.55, 0.7, t) * (1 - ss(1.25, 1.35, t)))
     clack = 0.5 * r.normal(size=len(t)) * np.exp(-60 * np.clip(t - 3.36, 0, None)) * (t >= 3.36)
-    e = hush + creak + clack + sum(0.55 * beat(b, t) + 0.35 * beat(b + 0.17, t) for b in (0.45, 1.35, 2.15, 2.75)) + 0.28 * tone(t, 1.42, (146.8, 220, 233.1)) + 0.20 * tone(t, 2.44, (587.3, 880), 2.5)
+    e = hush + creak + clack + sum(0.30 * beat(b, t) + 0.18 * beat(b + 0.17, t) for b in (0.45, 1.35, 2.15, 2.75)) + 0.28 * tone(t, 1.42, (392, 523.3, 659.3)) + 0.20 * tone(t, 2.44, (784, 1046.5, 1318.5), 2.5)
     e *= np.minimum(1, t * 30)
     i = int(sr * CUT / FPS)
     parts = [s[:i], e * 0.9, s[i:]]
     ts = np.arange(int(sr * span / FPS)) / sr
-    for fs in ((261.6, 329.6, 392), (277.2, 349.2, 440), (293.7, 440, 587.3), (110, 155.6, 220), (329.6, 493.9, 740)):
-        parts.append((0.45 * beat(0.1, ts) + 0.3 * beat(0.27, ts) + 0.4 * beat(1.05, ts) + 0.34 * tone(ts, 0.25, fs, 1.5) + 0.08 * np.sin(2 * np.pi * 41 * ts)) * np.minimum(1, ts * 20) * (1 - ss(span / FPS - 0.25, span / FPS, ts)))
+    for fs in ((261.6, 329.6, 392), (277.2, 349.2, 440), (293.7, 440, 587.3), (220, 277.2, 329.6), (329.6, 493.9, 740)):
+        parts.append((0.25 * beat(0.1, ts) + 0.15 * beat(0.27, ts) + 0.2 * beat(1.05, ts) + 0.34 * tone(ts, 0.25, fs, 1.5) + 0.08 * np.sin(2 * np.pi * 41 * ts)) * np.minimum(1, ts * 20) * (1 - ss(span / FPS - 0.25, span / FPS, ts)))
     s = np.tanh(np.concatenate(parts))
     with wave.open(wav, "wb") as w:
         w.setparams((1, 2, sr, 0, "NONE", ""))
