@@ -24,3 +24,14 @@ python build_hatchery.py --out out --samples 6 --size 960 540 --frames 1 336
 python finish_video.py out
 python export_game.py --out out
 ```
+
+## Eye that shows the rarity
+
+`renders/hatching_eye.mp4`: the hatching with the eye scene (5.3 s to 9.0 s) and, from
+17.7 s, the eye of each rarity. Colours and pupils are in `EYES` in `eye_peek.py`.
+
+```bash
+python eye_peek.py --out out --rarity secreto
+python eye_peek.py --out out --rarity mitico --crop      # also raro, epico, lendario
+python finish_eye_video.py out
+```
