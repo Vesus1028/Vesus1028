@@ -73,7 +73,7 @@ def player(x, y):                                  # 5 studs, to show the size
 
 guys, trees = [], {}
 files = sorted(glob.glob(src + "/*.glb"))
-order = ["coqueiro", "carvalho", "ipe", "acacia", "baoba", "samambaia", "arvore", "sumauma"]
+order = ["coqueiro", "amendoeira", "mangue", "carvalho", "araucaria", "salgueiro", "ipe", "caranda", "manduvi", "sumauma", "acai", "embauba", "acacia", "baoba", "candelabro", "samambaia", "arvore", "cavalinha"]
 files.sort(key=lambda f: next(i for i, k in enumerate(order) if os.path.basename(f).startswith(k)))
 for f in files:
     n = os.path.basename(f)[:-4]

@@ -57,6 +57,25 @@ def bark(kind):
         r = yy - np.floor(yy)
         h = np.clip(0.35 + 0.6 * r ** 0.6 - 0.9 * sm(0.90, 1.0, r) - 0.4 * sm(0.8, 1, 1 - np.abs(pn(4, 24, 4, 1.6) - 0.5) * 4) + 0.3 * (fine - 0.5), 0, 1)
         c = ramp(h, (0.05, (0.21, 0.155, 0.115)), (0.5, (0.50, 0.41, 0.32)), (0.95, (0.74, 0.65, 0.54)))
+    elif kind == "anel":                           # pale trunk with rings: embauba and acai
+        yy = y * 5 + 0.05 * (pn(3, 3, 3, 2) - 0.5)
+        q = np.abs(yy - np.floor(yy) - 0.5) * 2
+        ring = sm(0.90, 0.97, q)
+        h = np.clip(0.62 + 0.30 * (fine - 0.5) + 0.35 * (pn(6, 8, 3, 1.7) - 0.5) - 0.42 * ring + 0.15 * sm(0.78, 0.9, q), 0, 1)
+        c = ramp(h, (0.15, (0.30, 0.275, 0.235)), (0.6, (0.62, 0.595, 0.53)), (0.95, (0.82, 0.80, 0.73)))
+        c = lay(c, sm(0.60, 0.80, spots) * 0.45, (0.42, 0.48, 0.30))
+    elif kind == "cacto":                          # green skin with ribs
+        q = np.abs((x * 5) % 1 - 0.5) * 2          # 1 on the edge of each rib
+        sp = np.exp(-(((y * 14) % 1 - 0.5) / 0.13) ** 2) * sm(0.86, 0.96, q)
+        h = np.clip(0.30 + 0.5 * q + 0.25 * (fine - 0.5) + 0.3 * sp, 0, 1)
+        c = ramp(h, (0.2, (0.17, 0.30, 0.12)), (0.6, (0.33, 0.49, 0.19)), (0.95, (0.52, 0.65, 0.28)))
+        c = lay(c, sm(0.90, 1.0, q) * 0.6, (0.62, 0.62, 0.36))
+        c = lay(c, sp * 0.8, (0.35, 0.22, 0.13))
+    elif kind == "cavalinha":                      # thin vertical ribs of the giant horsetail
+        q = 0.5 + 0.5 * np.cos(2 * np.pi * 14 * x)
+        h = np.clip(0.18 + 0.6 * q + 0.35 * (fine - 0.5), 0, 1)
+        c = ramp(h, (0.1, (0.17, 0.27, 0.12)), (0.5, (0.36, 0.48, 0.20)), (0.95, (0.60, 0.68, 0.34)))
+        c = lay(c, sm(0.55, 0.78, spots) * 0.45, (0.45, 0.36, 0.18))
     elif kind == "escama":                         # diamond scars of the scale tree
         w = 0.02 * (pn(3, 4, 4, 2) - 0.5)
         a, b = (7 * x + 4 * y + w * 4) % 1, (7 * x - 4 * y + w * 4) % 1

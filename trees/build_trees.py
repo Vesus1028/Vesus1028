@@ -143,7 +143,7 @@ class Geo:
 
 
 # ------------------------------------------------------------------ leaves
-def tuft(g, p, n, size, tone, shade_n, valley=0.46):
+def tuft(g, p, n, size, tone, shade_n, valley=0.46, both=False):
     """Star of leaves. The points follow the leaves painted in the atlas."""
     n = unit(n)
     s = unit(np.cross(n, unit(rng.normal(size=3))))
@@ -159,6 +159,8 @@ def tuft(g, p, n, size, tone, shade_n, valley=0.46):
     N = unit(shade_n + 0.35 * unit(P - p) + 0.25 * n)
     f = [[i, (i + 1) % (2 * TIPS), 2 * TIPS] for i in range(2 * TIPS)]
     g.add(np.vstack([P, p + n * size * 0.16]), np.vstack([uv, [cu, cv]]), np.vstack([N, shade_n]), f)
+    if both:
+        g.add(np.vstack([P, p + n * size * 0.16]), np.vstack([uv, [cu, cv]]), np.vstack([unit(0.6 * UP - N), 0.6 * UP - shade_n]), [q[::-1] for q in f])
 
 
 def canopy(g, blobs, size, density, core=0.80, low=0.45, bump=0.55, valley=0.46):
@@ -204,17 +206,16 @@ def blade(g, p, d, n, ln, wd, col, droop, both=True):
         g.add(P, uv, [unit(-x + 0.9 * UP) for x in k], [q[::-1] for q in f])
 
 
-def frond(g, st, o, az, el, L, drop, pairs, ll, lw, col, twist=0.0, fold=0.35, r0=0.16, stem=None):
+def frond(g, st, o, az, el, L, drop, pairs, ll, lw, col, twist=0.0, fold=0.35, r0=0.16, pw=1.25, least=8, n=9):
     """Leaf of palm or fern: a curved rib with many blades."""
-    n = 9
-    e = el - drop * np.linspace(0, 1, n) ** 1.25
+    e = el - drop * np.linspace(0, 1, n) ** pw
     h = A(math.cos(az), math.sin(az), 0)
     side0 = A(-math.sin(az), math.cos(az), 0)
     step = (np.cos(e)[:, None] * h + np.sin(e)[:, None] * UP + side0 * twist * np.linspace(0, 1, n)[:, None]) * L / n
     path = np.vstack([o, o + np.cumsum(step, 0)])
     g_t = np.linspace(0, 1, len(path))
     st.tube(path, np.interp(g_t, [0, 0.12, 1], [r0 * 1.9, r0, r0 * 0.15]), 5, 5.0, cap=False)
-    pairs = max(8, int(pairs * (0.35 + 0.65 * Q)))
+    pairs = max(least, int(pairs * (0.35 + 0.65 * Q)))
     lw = lw * (1 + 0.75 * (1 - Q))
     for i in range(pairs):
         t = 0.13 + 0.86 * (i + 0.5) / pairs
@@ -497,7 +498,252 @@ def escama():
     return {"Tronco": (b, "escama"), "Folhas": (l, "junco"), "Cones": (c, "escama")}
 
 
-TREES = {"coqueiro": coqueiro, "carvalho": carvalho, "ipe_pantanal": ipe, "sumauma_amazonia": sumauma, "acacia_savana": acacia, "baoba_savana": baoba, "samambaia_gigante": samambaia, "arvore_escama": escama}
+def fan(l, st, o, d, stalk, ln, n=15, wd=0.95, col=0):
+    """Round leaf of the caranda: long blades that open like a hand fan."""
+    d = unit(d)
+    s = unit(np.cross(d, UP) if abs(d[2]) < 0.95 else np.cross(d, A(1, 0.3, 0)))
+    up = np.cross(s, d)
+    c = o + d * stalk - UP * stalk * 0.08
+    st.tube([o, (o + c) / 2 + UP * stalk * 0.03, c], [0.17, 0.11, 0.09], 5, 5, cap=False)
+    n = max(8, int(n * (0.4 + 0.6 * Q)))
+    for i in range(n):
+        a = (i / (n - 1) - 0.5) * 4.3
+        dr = unit(d * math.cos(a) + s * math.sin(a) + up * (0.10 + 0.12 * abs(math.sin(a))))
+        blade(l, c, dr, unit(up - d * 0.2 * math.cos(a)), ln * (0.80 + 0.20 * math.cos(a)) * rng.uniform(0.94, 1.05), wd * (1.6 - 0.6 * Q), col, 0.45)
+
+
+def amendoeira():
+    b, l = Geo(), Geo()
+    path, t = trunk(b, [(0, 0, -1), (0.4, 0.2, 9), (-0.2, 0.4, 19), (0.4, 0, 29), (0.3, 0, 36)], [1.75, 1.35, 1.1, 0.75, 0.3], 15, 15, flare(5, 0.9, 2.0, 0.8, 1.6))
+    blobs = []
+    for k, (z, R, n) in enumerate(((13.5, 16, 7), (21, 13.5, 6), (28, 9.5, 5), (33.5, 5, 4))):
+        o = np.array([np.interp(z, path[:, 2], path[:, i]) for i in range(3)])
+        for d in ring_dirs(n, 0.10, 0.05, k * 0.55):   # floors of flat branches
+            L = R * rng.uniform(0.85, 1.1)
+            q = spline([o - A(0, 0, 0.6), o + d * L * 0.5 + UP * 0.9, o + d * L + UP * 0.8], 7)
+            b.tube(q, np.linspace(0.62 - 0.11 * k, 0.14, 7), 6, 6, 0.03)
+            for f in ((0.62, 0.95) if R > 8 else (0.8,)):
+                w = R * 0.245 * rng.uniform(0.9, 1.15) + 0.6
+                blobs.append((o + d * L * f + UP * 1.5 + A(*rng.uniform(-1, 1, 2), 0), w * A(1.15, 1.15, 0.36)))
+    canopy(l, blobs, 1.85, 0.66, 0.80, 0.5, 0.5)
+    return {"Tronco": (b, "ipe"), "Folhas": (l, "amendoeira_f")}
+
+
+def mangue():
+    b, l = Geo(), Geo()
+    pts = [(0, 0, 7), (0.5, 0.3, 14), (-0.4, 0.2, 21), (0.6, 0, 28)]
+    path = spline(pts, 12)
+    t = np.linspace(0, 1, 12)
+    b.tube(path, np.interp(t, [0, 0.3, 1], [1.35, 1.15, 0.55]), 12, 6, 0.03)
+    n = 15
+    for i in range(n):                             # roots like stilts, they go into the mud
+        a = i / n * TAU + rng.uniform(-0.2, 0.2)
+        z, R = rng.uniform(7.2, 13.0), rng.uniform(5.0, 10.5)
+        o = np.array([np.interp(z, path[:, 2], path[:, k]) for k in range(3)])
+        h = A(math.cos(a), math.sin(a), 0)
+        q = spline([o, o + h * R * 0.42 + UP * 0.2, h * R * 0.85 + UP * z * 0.45, h * R - UP * 1.2], 10)
+        b.tube(q, np.linspace(0.52, 0.27, 10) * rng.uniform(0.8, 1.15), 6, 6, 0.04)
+        if i % 2 == 0:                             # some roots open in two
+            j, a2 = q[5], a + rng.choice([-1, 1]) * 0.42
+            e = A(math.cos(a2) * R * 1.05, math.sin(a2) * R * 1.05, -1.2)
+            b.tube(spline([j, (j + e) / 2 + h * 0.8 + UP * 0.9, e], 6), np.linspace(0.30, 0.20, 6), 5, 6)
+    blobs = crown(b, path[-1] + A(0, 0, 0.5), A(11.5, 11.5, 7.0), 18, 4.1, path, t, 0.35, 0.95, 0.62, 0.74)
+    canopy(l, blobs, 1.7, 0.70, 0.82)
+    for i in range(4):                             # thin roots that hang from the crown
+        p = blobs[i * 2 + 3][0]
+        b.tube(spline([p, p - UP * p[2] * 0.3 + A(*rng.uniform(-1, 1, 2), 0), p - UP * p[2] * rng.uniform(0.45, 0.62) + A(*rng.uniform(-1.5, 1.5, 2), 0)], 6), np.linspace(0.17, 0.06, 6), 4, 5)
+    return {"Tronco": (b, "ipe"), "Folhas": (l, "mangue_f")}
+
+
+def araucaria():
+    b, l, c = Geo(), Geo(), Geo()
+    path, t = trunk(b, [(0, 0, -1), (0.2, 0, 16), (-0.2, 0.2, 34), (0.1, 0, 52)], [2.0, 1.6, 1.3, 0.8], 14, 13, flare(5, 0.6, 1.8, 0.3, 1.5, 0.03))
+    blobs = []
+    for k, (z, R, n) in enumerate(((35, 13, 8), (40, 16.5, 10), (45, 13, 9), (49, 9, 8))):
+        o = np.array([np.interp(z, path[:, 2], path[:, i]) for i in range(3)])
+        for d in ring_dirs(n, 0.0, 0.03, k * 0.4):     # arms of a candlestick
+            L, H = R * rng.uniform(0.88, 1.08), (51.5 - z) * (0.72 if k < 3 else 0.9) + 1.5
+            q = spline([o, o + d * L * 0.45 - UP * 0.7, o + d * L * 0.86 + UP * H * 0.30, o + d * L + UP * H], 9)
+            b.tube(q, np.linspace(0.50 - 0.05 * k, 0.17, 9), 6, 6, 0.03)
+            blobs.append((q[-1] + UP * 0.5, rng.uniform(3.0, 4.1) * A(1.2, 1.2, 0.44)))
+            if k in (1, 2):
+                blobs.append((q[6] + A(*rng.uniform(-1, 1, 2), 0.9), 2.3 * A(1.1, 1.1, 0.5)))
+    blobs.append((path[-1] + UP * 2.2, A(6.5, 6.5, 2.4)))
+    canopy(l, blobs, 1.85, 0.50, 0.80, 0.7, 0.5)
+    for i in range(7):                             # pinhas
+        c.ball(blobs[i * 5 + 2][0] + UP * 2.0, (0.85, 0.85, 0.9), (0, 0, 2, 1), 8, 7, 0.05)
+    return {"Tronco": (b, "carvalho"), "Folhas": (l, "araucaria_f"), "Pinhas": (c, "samambaia")}
+
+
+def salgueiro():
+    b, l, v = Geo(), Geo(), Geo()
+    path, t = trunk(b, [(0, 0, -1.2), (0.8, 0, 5), (0, 0.6, 12), (0.8, 0.2, 19), (0.6, 0, 25)], [2.5, 2.05, 1.8, 1.3, 0.7], 17, 13, flare(6, 0.85, 2.2, 1.2, 1.6))
+    R = A(12.5, 12.5, 7.0)
+    blobs = crown(b, path[-1] + UP * 2.0, R, 16, 4.6, path, t, 0.45, 0.95, 0.85, 0.72, -0.05)
+    canopy(l, blobs, 1.8, 0.60, 0.80, 0.5)
+    n = int(56 * (0.35 + 0.65 * Q))
+    for i in range(n):                             # curtains of leaves almost to the ground
+        a, k = i * 2.399963, 0.55 + 0.55 * ((i * 0.618) % 1)
+        o = path[-1] + UP * (2.0 + 5.2 * math.sqrt(max(0, 1 - min(k * 0.92, 1) ** 2))) + A(math.cos(a), math.sin(a), 0) * R[0] * k * 1.02
+        frond(v, b, o, a, 0.45, rng.uniform(15, 24) * (0.72 + 0.28 * k), 1.93, 16, 2.1, 0.55 * (1.3 - 0.3 * Q), int(rng.integers(0, 6)), rng.uniform(-0.15, 0.15), 0.1, 0.075, 0.28, 8, 6)
+    return {"Tronco": (b, "carvalho"), "Folhas": (l, "salgueiro_f"), "Ramos": (v, "junco")}
+
+
+def caranda():
+    b, l = Geo(), Geo()
+    path = spline([(0, 0, -1), (-0.3, 0, 10), (0.4, 0.2, 22), (0.3, 0, 35)], 16)
+    b.tube(path, np.interp(path[:, 2], [-1, 1, 4, 20, 35], [1.75, 1.4, 1.05, 0.92, 0.85]), 12, 5.0, 0.03)
+    for i in range(int(64 * (0.4 + 0.6 * Q))):     # old leaf bases near the top
+        z = 22 + 13 * (i / 64 / (0.4 + 0.6 * Q))
+        a = i * 2.399963
+        o = np.array([np.interp(z, path[:, 2], path[:, k]) for k in range(3)]) + A(math.cos(a), math.sin(a), 0) * 0.75
+        b.tube([o, o + A(math.cos(a) * 0.75, math.sin(a) * 0.75, 0.95)], [0.27, 0.13], 4, 5)
+    n = max(17, int(30 * (0.4 + 0.6 * Q)))
+    for i in range(n):
+        k = (i + 0.5) / n
+        z = 0.98 - 1.50 * k
+        a = i * 2.399963
+        q = math.sqrt(1 - z * z)
+        fan(l, b, path[-1] + UP * (0.6 - 0.9 * k), A(q * math.cos(a), q * math.sin(a), z), rng.uniform(4.2, 5.2), rng.uniform(4.0, 4.8), 15, 1.0, 7 if k > 0.95 else 6 if k > 0.88 else int(rng.integers(0, 6)))
+    return {"Tronco": (b, "coqueiro"), "Folhas": (l, "palma")}
+
+
+def manduvi():
+    from mathutils.bvhtree import BVHTree
+    b, l, k = Geo(), Geo(), Geo()
+    path, t = trunk(b, [(0, 0, -1.2), (-0.6, 0, 8), (0.3, 0.4, 19), (-0.4, 0, 29), (0.4, 0.2, 38)], [2.7, 2.35, 2.05, 1.6, 0.7], 20, 18, flare(5, 1.15, 3.0, 0.9, 1.5, 0.05), 8.0)
+    tree = BVHTree.FromPolygons(np.concatenate(b.v).tolist(), b.f)
+    cx = np.interp(17.5, path[:, 2], path[:, 0])
+    ring = []
+    for a in np.linspace(0, TAU, 19):              # door of the macaw nest
+        x, z = cx + 0.95 * math.cos(a), 17.5 + 1.45 * math.sin(a)
+        hit = tree.ray_cast(Vector((x, -20, z)), Vector((0, 1, 0)))[0]
+        ring.append(A(x, hit.y if hit else -1.2, z))
+    ring = np.array(ring)
+    ring[-1] = ring[0]
+    b.tube(ring - A(0, 0.08, 0), 0.46, 7, 5.0, 0.10, cap=False)
+    ring[:, 1] = ring[:, 1].min() - 0.06
+    mid = ring[:-1].mean(0)
+    m = len(ring) - 1
+    k.add(np.vstack([ring[:-1] - A(0, 0.10, 0), mid - A(0, 0.16, 0)]), np.full((m + 1, 2), 0.5), np.tile(A(0, -1, 0), (m + 1, 1)), [[i, (i + 1) % m, m] for i in range(m)])
+    blobs = crown(b, path[-1] - UP * 0.5, A(14, 14, 9), 17, 4.5, path, t, 0.60, 0.96, 0.95, 0.66, -0.15)
+    canopy(l, blobs[:-1] + [(path[-1] + UP * 1.0, A(8, 8, 5))], 2.0, 0.66, 0.80, 0.6, 0.7)
+    return {"Tronco": (b, "sumauma"), "Folhas": (l, "manduvi_f"), "Oco": (k, "oco")}
+
+
+def acai():
+    b, l, c = Geo(), Geo(), Geo()
+    for i, (H, a, lean) in enumerate(((37, 0.3, 1.5), (32, 1.7, 4.5), (28, 2.9, 5.5), (34, 4.2, 4.0), (24, 5.4, 6.0))):
+        h = A(math.cos(a), math.sin(a), 0)
+        path = spline([h * 1.0 - UP, h * (1.2 + lean * 0.15) + UP * H * 0.35, h * (1.2 + lean * 0.5) + UP * H * 0.7, h * (1.2 + lean) + UP * H], 13)
+        b.tube(path, np.interp(np.linspace(0, 1, 13), [0, 0.08, 1], [0.80, 0.52, 0.40]), 9, 4.0, 0.02)
+        for j in range(5):                         # small roots at the base
+            x = a + j * 1.26
+            b.tube(spline([path[0] + UP * 2.2, path[0] + A(math.cos(x), math.sin(x), 0) * 0.8 + UP * 1.7, path[0] + A(math.cos(x), math.sin(x), 0) * 1.5], 4), 0.13, 4, 4)
+        top = path[-1]
+        n = max(7, int(10 * (0.5 + 0.5 * Q)))
+        for j in range(n):
+            k = j / (n - 1)
+            frond(l, b, top + UP * (1.2 - 0.6 * k), a + j * 2.399963, 1.15 - 0.95 * k, rng.uniform(9.0, 11.0), 1.25 + 0.4 * k, 17, 3.3, 0.42, int(rng.integers(0, 6)), rng.uniform(-0.2, 0.2), 0.05, 0.10, n=6)
+        for s in range(2):                         # purple bunches of acai
+            x = a + 1.2 + s * 2.8
+            hh = A(math.cos(x), math.sin(x), 0)
+            o = top - UP * 0.9 + hh * 0.35
+            for j in range(max(4, int(9 * Q))):
+                w = unit(hh + 0.75 * A(*rng.normal(size=2), 0))
+                L = rng.uniform(2.2, 3.4)
+                c.tube(spline([o, o + w * 0.9 + UP * 0.1, o + w * 1.35 - UP * L * 0.55, o + w * 1.45 - UP * L], 5), np.array([0.11, 0.18, 0.27, 0.24, 0.13]), 5, 1.5, 0.12)
+    return {"Tronco": (b, "anel"), "Folhas": (l, "palma"), "Acai": (c, "acai")}
+
+
+def embauba():
+    b, l = Geo(), Geo()
+    path, t = trunk(b, [(0, 0, -1), (0.6, 0, 12), (-0.3, 0.4, 26), (0.5, 0.2, 41)], [1.15, 0.95, 0.85, 0.5], 12, 13, None, 7.0)
+    for i in range(8):                             # stilt roots
+        a = i * TAU / 8 + rng.uniform(-0.2, 0.2)
+        h = A(math.cos(a), math.sin(a), 0)
+        b.tube(spline([UP * rng.uniform(2.5, 4) + h * 0.5, h * 1.9 + UP * 1.8, h * 2.8 - UP], 5), np.linspace(0.36, 0.24, 5), 5, 6)
+    ends = [(path[-1], unit(path[-1] - path[-2]))]
+    for i in range(9):                             # few branches, bent like a candlestick
+        k = 0.56 + 0.40 * i / 8
+        o = at(path, t, k)
+        a = i * 2.399963
+        h = A(math.cos(a), math.sin(a), 0)
+        L = 13.5 * (1.12 - 0.55 * i / 8)
+        q = spline([o, o + h * L * 0.45 + UP * 0.8, o + h * L * 0.85 + UP * 3.4, o + h * L + UP * 6.5], 8)
+        b.tube(q, np.linspace(0.46, 0.27, 8), 7, 7)
+        ends.append((q[-1], unit(q[-1] - q[-2])))
+        ends.append((q[4], unit(h * 0.3 + UP)))
+    for p, d in ends:
+        n = 10 if Q > 0.7 else 6
+        for j in range(n):
+            a = j * 2.399963
+            z = 0.75 - 1.05 * j / n
+            w = unit(A(math.cos(a), math.sin(a), 0) * math.sqrt(1 - z * z) + UP * z)
+            e = p + w * rng.uniform(2.6, 3.8)
+            b.tube([p, (p + e) / 2 + UP * 0.25, e], [0.12, 0.09, 0.07], 4, 5, cap=False)
+            tuft(l, e, unit(UP + 0.65 * w), rng.uniform(2.3, 3.0) * (1.25 - 0.25 * Q), 0.45 + 0.4 * z + 0.25, unit(UP + 0.6 * w), 0.36, True)
+    return {"Tronco": (b, "anel"), "Folhas": (l, "embauba_f")}
+
+
+def candelabro():
+    b, g, f = Geo(), Geo(), Geo()
+    path, t = trunk(b, [(0, 0, -1), (0.2, 0, 4), (0, 0.2, 10)], [1.75, 1.4, 1.15], 13, 8, flare(5, 0.6, 1.4, 0.4, 1.6))
+    o = path[-1]
+    rib = lambda a, z: 1 + 0.26 * np.cos(5 * a)
+    sd = 20 if Q > 0.7 else 18
+    for i in range(27):                            # arms that go out and then up
+        k = math.sqrt((i + 0.5) / 27)
+        a = i * 2.399963
+        h = A(math.cos(a), math.sin(a), 0)
+        R = 11.5 * k * rng.uniform(0.93, 1.07)
+        top = 30.5 - 7.5 * k ** 2 + rng.uniform(-1, 1)
+        s = o - UP * (2.6 * k + 0.2)
+        q = spline([s, s + h * R * 0.55 + UP * 1.2, s + h * R * 0.93 + UP * 4.6, A(h[0] * R, h[1] * R, 0) * 1.04 + UP * (o[2] + (top - o[2]) * 0.62), A(h[0] * R, h[1] * R, 0) * 1.08 + UP * top], 10 if Q > 0.7 else 7)
+        n = len(q)
+        rr = np.interp(np.linspace(0, 1, n), [0, 0.2, 0.9, 1], [0.60, 0.66, 0.60, 0.34]) * (1 + 0.07 * np.cos(np.arange(n) * 2.6))
+        g.tube(q, rr, sd, 60.0, shape=rib)
+        for j in range(2 if Q > 0.7 else 0):       # small red flowers on the tips
+            x = j * 3.1 + i
+            f.ball(q[-1] + A(math.cos(x) * 0.28, math.sin(x) * 0.28, 0.12), 0.26, (0, 0, 1, 1), 6, 5)
+    out = {"Tronco": (b, "acacia"), "Bracos": (g, "cacto")}
+    if f.n:
+        out["Flores"] = (f, "florzinha")
+    return out
+
+
+def cavalinha():
+    b, l, c = Geo(), Geo(), Geo()
+    for x, y, H, R in ((0, 0, 50, 1.55), (5.0, -2.5, 31, 1.0), (-4.2, 3.2, 23, 0.8)):
+        o = A(x, y, 0)
+        dz = H / 15
+        zs, rs = [-1.0], [R * 1.05]
+        for i in range(1, 15):                     # stem made of pieces, each joint a little thicker
+            q = R * (1 - 0.62 * (i / 15) ** 1.4)
+            zs += [i * dz - 0.32, i * dz, i * dz + 0.32]
+            rs += [q * 0.95, q * 1.22, q * 0.95]
+        zs += [H - 0.2]
+        rs += [R * 0.30]
+        lean = lambda z: o + A(0.5 * math.sin(z * 0.06), 0.4 * math.sin(z * 0.08 + 1), z)
+        b.tube([lean(z) for z in zs], rs, 14, 9.0)
+        for i in range(4, 15):
+            z = i * dz
+            k = (i - 4) / 10
+            p, q = lean(z), R * (1 - 0.62 * (i / 15) ** 1.4)
+            L = (0.30 * H * (1 - 0.80 * k) * min(1, 0.55 + 1.6 * k)) * 0.80
+            for ring, (m, up, size) in enumerate(((24, 0.55, 1.0), (15, 1.5, 0.72))):   # brush of long leaves
+                for j in range(int(m * (0.4 + 0.6 * Q))):
+                    a = j * TAU / int(m * (0.4 + 0.6 * Q)) + i * 0.7 + rng.uniform(-0.08, 0.08)
+                    h = A(math.cos(a), math.sin(a), 0)
+                    blade(l, p + h * q * 0.9, unit(h + UP * up), unit(UP - h * up), L * size * 1.75 * rng.uniform(0.85, 1.12), 0.60 * (1.6 - 0.6 * Q) * (0.7 + 0.3 * R), int(rng.integers(0, 6)), 0.75)
+        t = lean(H - 0.3)
+        c.tube([t, t + UP * 0.5 * R, t + UP * 1.6 * R, t + UP * 2.6 * R, t + UP * 3.2 * R], np.array([0.30, 0.62, 0.70, 0.45, 0.10]) * R, 10, 3.0)
+    return {"Tronco": (b, "cavalinha"), "Folhas": (l, "feto"), "Cones": (c, "escama")}
+
+
+TREES = {"coqueiro": coqueiro, "carvalho": carvalho, "ipe_pantanal": ipe, "sumauma_amazonia": sumauma, "acacia_savana": acacia, "baoba_savana": baoba, "samambaia_gigante": samambaia, "arvore_escama": escama,
+         "amendoeira_praia": amendoeira, "mangue_praia": mangue, "araucaria": araucaria, "salgueiro": salgueiro, "caranda_pantanal": caranda, "manduvi_pantanal": manduvi, "acaizeiro_amazonia": acai, "embauba_amazonia": embauba,
+         "candelabro_savana": candelabro, "cavalinha_gigante": cavalinha}
 GREEN = ((0.30, 0.47, 0.12), (0.37, 0.55, 0.15), (0.26, 0.43, 0.14), (0.44, 0.60, 0.18))
 PALM = [(0.27, 0.45, 0.11), (0.33, 0.52, 0.13), (0.24, 0.42, 0.13), (0.38, 0.56, 0.15), (0.30, 0.49, 0.16), (0.42, 0.58, 0.17), (0.66, 0.60, 0.20), (0.52, 0.37, 0.19)]
 FERN = [(0.22, 0.44, 0.12), (0.28, 0.51, 0.14), (0.20, 0.40, 0.14), (0.34, 0.56, 0.16), (0.25, 0.48, 0.18), (0.38, 0.60, 0.18), (0.58, 0.58, 0.20), (0.42, 0.27, 0.14)]
@@ -505,6 +751,12 @@ REED = [(0.36, 0.50, 0.17), (0.42, 0.57, 0.20), (0.32, 0.47, 0.20), (0.47, 0.61,
 LEAVES = {"carvalho_f": (GREEN, "largo", 1), "ipe_f": (((0.93, 0.36, 0.66), (0.97, 0.50, 0.75), (0.86, 0.27, 0.58), (1.0, 0.63, 0.82)), "flor", 2),
           "sumauma_f": (((0.20, 0.42, 0.13), (0.26, 0.50, 0.15), (0.17, 0.37, 0.15), (0.36, 0.57, 0.18)), "digit", 3),
           "acacia_f": (((0.42, 0.50, 0.15), (0.50, 0.57, 0.18), (0.36, 0.45, 0.14), (0.57, 0.62, 0.22)), "fino", 4),
+          "amendoeira_f": (((0.34, 0.50, 0.14), (0.40, 0.56, 0.16), (0.28, 0.45, 0.14), (0.44, 0.58, 0.18), (0.62, 0.24, 0.10)), "largo", 6),
+          "mangue_f": (((0.24, 0.42, 0.14), (0.30, 0.49, 0.16), (0.22, 0.38, 0.16), (0.42, 0.55, 0.20)), "largo", 7),
+          "araucaria_f": (((0.22, 0.42, 0.17), (0.27, 0.48, 0.19), (0.19, 0.37, 0.17), (0.35, 0.54, 0.22)), "digit", 8),
+          "salgueiro_f": (((0.42, 0.56, 0.20), (0.49, 0.62, 0.23), (0.37, 0.51, 0.20), (0.55, 0.65, 0.26)), "digit", 9),
+          "manduvi_f": (((0.30, 0.46, 0.18), (0.37, 0.53, 0.20), (0.26, 0.41, 0.18), (0.45, 0.58, 0.23)), "digit", 10),
+          "embauba_f": (((0.32, 0.50, 0.20), (0.39, 0.57, 0.23), (0.28, 0.45, 0.20), (0.47, 0.62, 0.28)), "largo", 11),
           "baoba_f": (((0.34, 0.50, 0.16), (0.42, 0.57, 0.18), (0.30, 0.45, 0.17), (0.50, 0.62, 0.21)), "digit", 5)}
 
 
@@ -513,7 +765,7 @@ def textures(folder):
 
     def need(n):
         return not os.path.exists(os.path.join(folder, n + ".png"))
-    for k in ("coqueiro", "carvalho", "ipe", "sumauma", "acacia", "baoba", "samambaia", "escama"):
+    for k in ("coqueiro", "carvalho", "ipe", "sumauma", "acacia", "baoba", "samambaia", "escama", "anel", "cacto", "cavalinha"):
         if need(k + "_n") or need(k):
             c, h = paint.bark(k)
             paint.save(os.path.join(folder, k + ".png"), c)
@@ -528,6 +780,9 @@ def textures(folder):
         n, h = paint.pn(9, 40, 6, 1.2), np.linspace(0, 1, paint.S)[:, None]
         img = np.concatenate([np.array(c)[None, None] * (0.75 + 0.5 * n[:, :256, None]) * (1.12 - 0.45 * h[..., None]) for c in ((0.42, 0.52, 0.16), (0.58, 0.48, 0.16), (0.45, 0.29, 0.15), (0.36, 0.48, 0.15))], 1)
         paint.save(os.path.join(folder, "coco.png"), img)
+    for k, a, b in (("oco", (0.02, 0.012, 0.01), (0.05, 0.03, 0.02)), ("acai", (0.10, 0.04, 0.13), (0.33, 0.15, 0.38)), ("florzinha", (0.75, 0.10, 0.08), (0.98, 0.38, 0.16))):
+        if need(k):
+            paint.save(os.path.join(folder, k + ".png"), paint.ramp(paint.pn(11, 30, 30, 1.2, 256), (0.2, a), (0.8, b)))
     if need("palha"):
         n = paint.pn(10, 45, 9, 1.0)
         paint.save(os.path.join(folder, "palha.png"), paint.ramp(n, (0.2, (0.30, 0.20, 0.09)), (0.5, (0.62, 0.47, 0.23)), (0.85, (0.86, 0.72, 0.42))))
