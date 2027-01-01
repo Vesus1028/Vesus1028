@@ -19,7 +19,7 @@ end
 
 -- No servidor, quando a captura rara for confirmada:
 --   ReplicatedStorage.CapturaRaraEvento:FireAllClients(player.Character, {
---       cor = Color3.fromRGB(214, 48, 74), -- cor do pássaro capturado
+--       cor = Color3.fromRGB(214, 48, 74), -- cor das penas
 --       origem = posicaoDoPassaro,         -- Vector3 (opcional)
 --   })
 local evento = ReplicatedStorage:WaitForChild("CapturaRaraEvento") -- RemoteEvent

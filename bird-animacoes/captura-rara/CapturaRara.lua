@@ -2,11 +2,10 @@
 --[[
 	CapturaRara  (ModuleScript)  ->  ReplicatedStorage
 
-	Animação de captura de pássaro raro, low poly e compacta (~6 segundos).
-	1. Lascas se juntam no ponto da captura e o pássaro surge, soltando penas.
-	2. Dá uma volta completa no jogador: bate asas, plana com rastro e gira no ar.
-	3. Freia atrás do jogador, fecha as asas e mergulha na mochila.
-	4. Penas sobem em espiral em volta do jogador, caem e somem no chão.
+	Animação de captura de pássaro raro: penas low poly em volta do jogador.
+	1. As penas saem do ponto da captura e são puxadas para o jogador.
+	2. Giram em volta dele como num redemoinho leve, cada uma no seu ritmo.
+	3. Fecham um pouco o círculo, se soltam, caem balançando e somem.
 
 	Não precisa de mesh, textura nem upload: tudo é montado com WedgeParts.
 	Roda só no CLIENTE.
@@ -15,41 +14,36 @@
 		local CapturaRara = require(ReplicatedStorage.CapturaRara)
 		CapturaRara.tocar(personagem)
 		CapturaRara.tocar(personagem, {
-			cor = Color3.fromRGB(214, 48, 74), -- cor do pássaro
+			cor = Color3.fromRGB(214, 48, 74), -- cor das penas
 			origem = Vector3.new(0, 5, 0),     -- onde o pássaro foi capturado
-			aoGuardar = function() end,        -- quando ele entra na mochila
+			aoSoltar = function() end,         -- quando as penas se soltam
 		})
 ]]
 
 local RunService = game:GetService("RunService")
 
 -- AJUSTES ---------------------------------------------------------------
-local TAMANHO = 1.15 -- escala do pássaro (1 = cerca de 2,7 studs de asa a asa)
+local QUANTIDADE = 14 -- número de penas
+local TAMANHO = 1.3 -- tamanho das penas
+local RAIO = 2.3 -- distância das penas até o jogador, em studs
+local VELOCIDADE = 3.6 -- velocidade do giro
 local COR_PADRAO = Color3.fromRGB(214, 48, 74)
-local COR_BICO = Color3.fromRGB(240, 176, 64)
 local DISTANCIA_MAXIMA = 150 -- além disso da câmera, nem cria o efeito
-local PENAS_CAPTURA = 5
-local PENAS_VOO = 4
-local PENAS_ESPIRAL = 6
 
 -- TEMPOS (segundos) -----------------------------------------------------
-local T_JUNTAR = 0.24 -- lascas se juntam; o pássaro nasce no fim disso
-local T_SURGIR = 0.24 -- quanto ele leva para crescer
-local T_VOO = 0.4 -- começa a se mover
-local T_GUARDAR = 3.1 -- entra na mochila
-local T_FIM = 7 -- limite de segurança
-local VIDA_RASTRO = 0.32
-local T_ESPIRAL = 0.75
+local T_CHEGAR = 0.8 -- do ponto da captura até o círculo
+local T_SOLTAR = 3.2 -- as penas param de girar e caem
+local VIDA_QUEDA = 2.1
 local VIDA_LASCA = 0.45
-local VIDA_PENA = 1.9
+local VIDA_RASTRO = 0.3
 
-local ESPESSURA = 0.035
+local ESPESSURA = 0.03
 local rad, sin, cos, exp, clamp = math.rad, math.sin, math.cos, math.exp, math.clamp
 
 export type Opcoes = {
 	cor: Color3?,
 	origem: Vector3?,
-	aoGuardar: (() -> ())?,
+	aoSoltar: (() -> ())?,
 }
 
 type Peca = { part: BasePart, offset: CFrame, size: Vector3 }
@@ -109,83 +103,35 @@ local function triangulo(pasta: Instance, grupo: Grupo, a: Vector3, b: Vector3, 
 	end
 end
 
-local function anel(z: number, y: number, rx: number, ry: number): { Vector3 }
-	return {
-		Vector3.new(0, y + ry, z),
-		Vector3.new(rx, y, z),
-		Vector3.new(0, y - ry, z),
-		Vector3.new(-rx, y, z),
-	}
-end
-
-local function criarPassaro(pasta: Instance, cor: Color3)
-	local costas, peito = cor, tom(cor, 0.5)
-	local escuro, claro = tom(cor, -0.5), tom(cor, 0.22)
-
-	local corpo: Grupo = {}
-	local bico = Vector3.new(0, 0.03, -0.8)
-	local a1 = anel(-0.6, 0.06, 0.07, 0.07)
-	local a2 = anel(-0.42, 0.09, 0.17, 0.17)
-	local a3 = anel(-0.02, -0.01, 0.24, 0.24)
-	local rabo = Vector3.new(0, 0.03, 0.62)
-	for i = 1, 4 do
-		local j = i % 4 + 1
-		local corFace = if i == 1 or i == 4 then costas else peito
-		triangulo(pasta, corpo, bico, a1[i], a1[j], COR_BICO)
-		triangulo(pasta, corpo, a1[i], a2[i], a2[j], corFace)
-		triangulo(pasta, corpo, a1[i], a1[j], a2[j], corFace)
-		triangulo(pasta, corpo, a2[i], a3[i], a3[j], corFace)
-		triangulo(pasta, corpo, a2[i], a2[j], a3[j], corFace)
-		triangulo(pasta, corpo, a3[i], a3[j], rabo, corFace)
-	end
-	for _, lado in { -1, 1 } do
-		novaPeca(pasta, corpo, "Part", Vector3.new(0.05, 0.06, 0.06),
-			CFrame.new(0.115 * lado, 0.15, -0.46), Color3.fromRGB(24, 18, 22))
-	end
-	-- cauda em leque
-	local base = Vector3.new(0, 0.05, 0.42)
-	triangulo(pasta, corpo, base, Vector3.new(-0.09, 0.03, 1.1), Vector3.new(0.09, 0.03, 1.1), costas)
-	triangulo(pasta, corpo, base, Vector3.new(-0.3, 0, 0.98), Vector3.new(-0.1, 0, 1.06), escuro)
-	triangulo(pasta, corpo, base, Vector3.new(0.3, 0, 0.98), Vector3.new(0.1, 0, 1.06), escuro)
-
-	local asas = {}
-	for _, lado in { -1, 1 } do
-		local function v(x: number, y: number, z: number)
-			return Vector3.new(x * lado, y, z)
-		end
-		local dentro: Grupo, fora: Grupo = {}, {}
-		-- origem no ombro
-		triangulo(pasta, dentro, v(0, 0, -0.22), v(0.5, 0, -0.32), v(0.5, 0, 0.3), costas)
-		triangulo(pasta, dentro, v(0, 0, -0.22), v(0, 0, 0.28), v(0.5, 0, 0.3), claro)
-		-- origem no punho: três penas longas
-		triangulo(pasta, fora, v(0, 0, -0.32), v(0.28, 0, 0.1), v(0.84, 0, 0), escuro)
-		triangulo(pasta, fora, v(0, -0.02, -0.3), v(0.16, -0.02, 0.24), v(0.7, -0.02, 0.28), costas)
-		triangulo(pasta, fora, v(0, -0.04, -0.28), v(0, -0.04, 0.3), v(0.42, -0.04, 0.46), escuro)
-		table.insert(asas, { lado = lado, dentro = dentro, fora = fora })
-	end
-	return corpo, asas
-end
-
+-- Pena com a ponta para -Z: lâmina comprida e curva, um lado estreito e liso,
+-- o outro mais largo e com um corte na borda, penugem clara perto do cabo.
 local function criarPena(pasta: Instance, cor: Color3): Grupo
 	local g: Grupo = {}
-	local ponta, base = Vector3.new(0, 0, -0.3), Vector3.new(0, 0, 0.24)
-	-- metades inclinadas: dão a dobra no meio da pena
-	triangulo(pasta, g, ponta, base, Vector3.new(0.1, 0.035, 0.04), cor)
-	triangulo(pasta, g, ponta, base, Vector3.new(-0.1, 0.035, 0.04), tom(cor, -0.22))
-	novaPeca(pasta, g, "Part", Vector3.new(0.025, 0.025, 0.2), CFrame.new(0, 0, 0.3), tom(cor, 0.65))
-	return g
-end
+	local function v(x: number, y: number, z: number)
+		return Vector3.new(x, y, z)
+	end
+	-- linha central, da base até a ponta
+	local base, c1, c2, ponta = v(0, 0, 0.4), v(0, 0.06, 0.08), v(0.015, 0.05, -0.3), v(0.08, -0.05, -0.72)
 
--- Curva Catmull-Rom pelos pontos do voo (espaço do personagem).
-local function curva(p: { Vector3 }, u: number): Vector3
-	local n = #p - 1
-	local x = clamp(u, 0, 1) * n
-	local i = math.min(math.floor(x), n - 1)
-	local t = x - i
-	local b, c = p[i + 1], p[i + 2]
-	local a = p[i] or (b * 2 - c)
-	local d = p[i + 3] or (c * 2 - b)
-	return (b * 2 + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * (t * t) + (b * 3 - a - c * 3 + d) * (t * t * t)) * 0.5
+	local claro, escuro = tom(cor, 0.12), tom(cor, -0.18)
+	-- lado estreito
+	local e1, e2 = v(0.075, 0.075, 0.12), v(0.1, 0.05, -0.42)
+	triangulo(pasta, g, base, e1, c1, tom(claro, 0.5))
+	triangulo(pasta, g, c1, e1, c2, claro)
+	triangulo(pasta, g, e1, e2, c2, claro)
+	triangulo(pasta, g, e2, ponta, c2, tom(claro, -0.25))
+	-- lado largo, com o corte entre l2 e l3
+	local l1, l2, corte, l3 = v(-0.12, 0.085, 0.16), v(-0.15, 0.09, -0.1), v(-0.06, 0.07, -0.12), v(-0.125, 0.06, -0.36)
+	triangulo(pasta, g, base, l1, c1, tom(escuro, 0.5))
+	triangulo(pasta, g, l1, l2, c1, escuro)
+	triangulo(pasta, g, l2, corte, c1, escuro)
+	triangulo(pasta, g, c1, corte, c2, escuro)
+	triangulo(pasta, g, corte, l3, c2, tom(escuro, -0.1))
+	triangulo(pasta, g, l3, ponta, c2, tom(escuro, -0.3))
+	-- cabo
+	novaPeca(pasta, g, "Part", Vector3.new(0.024, 0.024, 0.52),
+		CFrame.lookAt(v(0, 0.025, 0.32), v(0, 0.075, 0.08)), tom(cor, 0.75))
+	return g
 end
 
 -- EFEITO ----------------------------------------------------------------
@@ -196,8 +142,8 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 	local raiz = personagem and personagem:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local camera = workspace.CurrentCamera
 	if not raiz or (camera and (camera.CFrame.Position - raiz.Position).Magnitude > DISTANCIA_MAXIMA) then
-		if op.aoGuardar then
-			task.spawn(op.aoGuardar)
+		if op.aoSoltar then
+			task.spawn(op.aoSoltar)
 		end
 		return
 	end
@@ -208,55 +154,52 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 	pasta.Name = "CapturaRara"
 	pasta.Parent = workspace
 
-	local corpo, asas = criarPassaro(pasta, cor)
-	local inicio = if op.origem then raiz.CFrame:PointToObjectSpace(op.origem) else Vector3.new(3.1, 0.4, -1.6)
-	local caminho = {
-		inicio,
-		Vector3.new(3, 1.3, 0.6),
-		Vector3.new(0.6, 2, 2.6),
-		Vector3.new(-2.6, 2.5, 0.8),
-		Vector3.new(-1.6, 3, -2),
-		Vector3.new(1.6, 3.3, -1.6),
-		Vector3.new(1.7, 3.2, 1.1),
-		Vector3.new(0.1, 2.6, 2.2), -- freia aqui antes do mergulho
-		Vector3.new(0, 0.6, 1),
-	}
-
+	local origem = op.origem or raiz.CFrame:PointToWorldSpace(Vector3.new(0, -0.5, -2.5))
 	local parametros = RaycastParams.new()
 	parametros.FilterType = Enum.RaycastFilterType.Exclude
 	parametros.FilterDescendantsInstances = { personagem, pasta }
-	local nascimento = raiz.CFrame:PointToWorldSpace(inicio)
-	local batida = workspace:Raycast(nascimento + Vector3.new(0, 1, 0), Vector3.new(0, -30, 0), parametros)
+	local batida = workspace:Raycast(raiz.Position, Vector3.new(0, -30, 0), parametros)
 	local chao = if batida then batida.Position.Y else raiz.Position.Y - 3
 
-	local penas, lascas, rastros, espiral = {}, {}, {}, {}
-	local function soltarPena(pos: Vector3, agora: number, forca: number, pronta: Grupo?, cfInicial: CFrame?)
-		local ang = rng:NextNumber(0, math.pi * 2)
+	local t = 0
+	local soltou = false
+	local lascas, rastros = {}, {}
+
+	local penas = {}
+	for i = 1, QUANTIDADE do
+		local f = (i - 0.5) / QUANTIDADE
 		table.insert(penas, {
-			grupo = pronta or criarPena(pasta, tom(cor, rng:NextNumber(-0.3, 0.35))),
-			cfInicial = cfInicial,
-			nasceu = agora,
-			pos = pos,
-			impulso = Vector3.new(cos(ang), rng:NextNumber(0.5, 1.3), sin(ang)) * forca,
-			giro = rng:NextNumber(0, 6.28),
+			grupo = criarPena(pasta, tom(cor, rng:NextNumber(-0.3, 0.3))),
+			atraso = f * 0.35,
+			-- o ângulo áureo espalha as penas sem formar fileiras
+			angulo = i * 2.39996,
+			altura = -2 + 4.3 * f,
+			raio = RAIO * rng:NextNumber(0.85, 1.15),
+			ritmo = rng:NextNumber(0.88, 1.15),
 			fase = rng:NextNumber(0, 6.28),
+			escala = TAMANHO * rng:NextNumber(0.8, 1.15),
 			queda = rng:NextNumber(1.9, 2.6),
-			escala = if pronta then 1 else rng:NextNumber(0.85, 1.2),
+			rastro = i % 3 == 0,
+			proximoRisco = 0,
+			ultima = nil :: Vector3?,
+			cf = CFrame.identity,
+			impulso = Vector3.zero,
+			sumiu = false,
 		})
 	end
-	local function soltarLascas(pos: Vector3, agora: number, quantas: number, forca: number, juntar: boolean?)
+
+	local function soltarLascas(pos: Vector3, quantas: number, forca: number)
 		for i = 1, quantas do
 			local ang = (i + rng:NextNumber(-0.3, 0.3)) / quantas * math.pi * 2
 			local g: Grupo = {}
-			local s = rng:NextNumber(0.16, 0.28)
+			local s = rng:NextNumber(0.14, 0.26)
 			novaPeca(pasta, g, "WedgePart", Vector3.new(s * 0.6, s, s), CFrame.identity, tom(cor, rng:NextNumber(0.2, 0.75)))
 			table.insert(lascas, {
 				grupo = g,
-				nasceu = agora,
+				nasceu = t,
 				pos = pos,
 				impulso = Vector3.new(cos(ang), rng:NextNumber(0.1, 0.9), sin(ang)) * forca,
 				giro = rng:NextNumber(4, 9),
-				juntar = juntar,
 			})
 		end
 	end
@@ -273,135 +216,99 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 		end
 	end
 
-	local t, fase, inclinacao = 0, 0, 0
-	local proximoRisco = 0
-
-	-- Faixa fina entre a posição anterior e a atual da ponta da asa.
-	local pontas: { Vector3? } = {}
-	local function riscar(i: number, atual: Vector3)
-		local antes = pontas[i]
-		pontas[i] = atual
-		if antes and (atual - antes).Magnitude > 0.02 then
-			local g: Grupo = {}
-			local comprimento = (atual - antes).Magnitude * 1.1
-			novaPeca(pasta, g, "Part", Vector3.new(0.05, 0.05, comprimento), CFrame.identity, tom(cor, 0.7))
-			table.insert(rastros, { part = g[1].part, cf = CFrame.lookAt((antes + atual) / 2, atual), comprimento = comprimento, nasceu = t })
-		end
+	-- Posição de uma pena no redemoinho, num instante qualquer.
+	local function noGiro(p, quando: number): Vector3
+		local vida = math.max(quando - p.atraso, 0)
+		local chegou = 1 - (1 - clamp(vida / T_CHEGAR, 0, 1)) ^ 3
+		local apertar = suave(T_SOLTAR - 0.7, T_SOLTAR, quando)
+		local ang = p.angulo - (vida * VELOCIDADE * p.ritmo + apertar * 1.1)
+		local raio = p.raio * (1 - 0.28 * apertar) + 0.16 * sin(vida * 2.3 + p.fase)
+		local y = p.altura
+			+ 0.22 * sin(vida * 2.9 + p.fase) -- sobe e desce
+			+ 0.3 * sin(ang) -- círculo levemente inclinado
+			+ 0.5 * apertar
+		local alvo = (raiz :: BasePart).Position + Vector3.new(cos(ang) * raio, math.max(y, -2.6), sin(ang) * raio)
+		-- na chegada, faz um arco em vez de vir em linha reta
+		return origem:Lerp(alvo, chegou) + Vector3.new(0, 1.1 * sin(chegou * math.pi), 0)
 	end
 
-	local guardado = false
-	local soltas = 0
-	local escalaAnterior = -1
-	local conexao: RBXScriptConnection
-
-	local function encerrar()
-		conexao:Disconnect()
-		pasta:Destroy()
-		if not guardado and op.aoGuardar then
-			guardado = true
-			task.spawn(op.aoGuardar)
-		end
-	end
-
-	local function passaro(dt: number)
-		local base = raiz.CFrame
-		local s = clamp((t - T_VOO) / (T_GUARDAR - T_VOO), 0, 1)
-		-- dá a volta, freia atrás do jogador e acelera no mergulho
-		local volta = (#caminho - 2) / (#caminho - 1)
-		local x = clamp(s / 0.87, 0, 1)
-		local u = volta * (0.5 * x + 0.5 * suave(0, 1, x))
-		if s > 0.87 then
-			u = volta + (1 - volta) * ((s - 0.87) / 0.13) ^ 2
-		end
-		local pos = base:PointToWorldSpace(curva(caminho, u))
-		local frente = base:VectorToWorldSpace(curva(caminho, math.min(u + 0.03, 1)) - curva(caminho, math.min(u, 0.97)))
-		local depois = base:VectorToWorldSpace(curva(caminho, math.min(u + 0.1, 1)) - curva(caminho, math.min(u + 0.07, 0.97)))
-
-		-- achata a direção para ele não apontar para o céu ao subir
-		local dir = Vector3.new(frente.X, frente.Y * 0.55, frente.Z)
-		if dir.Magnitude < 1e-4 then
-			dir = base.LookVector
-		end
-		local curvaLado = 0
-		if frente.Magnitude > 1e-4 and depois.Magnitude > 1e-4 then
-			curvaLado = frente.Unit:Cross(depois.Unit).Y
-		end
-		inclinacao += (clamp(curvaLado * 1.6, -0.7, 0.7) - inclinacao) * (1 - exp(-10 * dt))
-
-		-- surge passando um pouco do tamanho e assentando; encolhe ao entrar na mochila
-		local k = clamp((t - T_JUNTAR) / T_SURGIR, 0, 1) - 1
-		local escala = (1 + 2.7 * k ^ 3 + 1.7 * k ^ 2) * (1 - 0.85 * suave(0.93, 1, s)) * TAMANHO
-		escala = math.max(escala, 0.02)
-
-		-- bate na subida, plana com um giro completo, bate para frear e fecha no mergulho
-		local planar = suave(0.32, 0.42, s) - suave(0.68, 0.75, s)
-		local fechar = suave(0.86, 0.94, s)
-		local girar = suave(0.47, 0.66, s)
-		local encolher = math.max(fechar, 0.55 * sin(girar * math.pi)) -- recolhe as asas no giro
-		fase += dt * 2 * math.pi * (if s > 0.7 then 5.5 else 4.2)
-		local bater = 1 - planar
-		-- descida da asa mais rápida que a subida; a ponta atrasa em relação à base
-		local angDentro = rad(12) + rad(44) * bater * cos(fase + 0.35 * sin(fase))
-		local angFora = rad(-6) + rad(36) * bater * cos(fase - 0.95)
-		angDentro = angDentro * (1 - fechar) + rad(28) * fechar
-
-		local cf = CFrame.lookAt(pos, pos + dir)
-			* CFrame.new(0, -0.1 * bater * cos(fase), 0)
-			* CFrame.Angles(rad(8) * bater + rad(22) * suave(0.72, 0.8, s) * (1 - fechar), 0, inclinacao + girar * 2 * math.pi)
-
-		local muda = math.abs(escala - escalaAnterior) > 1e-4
-		escalaAnterior = escala
-		mover(corpo, cf, escala, muda)
-		local riscando = planar > 0.35 and t >= proximoRisco
-		if riscando then
-			proximoRisco = t + 0.03
-		end
-		for i, asa in asas do
-			local l = asa.lado
-			local ombro = cf * CFrame.new(0.14 * l * escala, 0.1 * escala, 0)
-				* CFrame.Angles(0, -l * rad(38) * encolher, 0)
-				* CFrame.Angles(0, 0, l * angDentro)
-			local punho = ombro * CFrame.new(0.5 * l * escala, 0, 0)
-				* CFrame.Angles(0, -l * rad(48) * encolher, 0)
-				* CFrame.Angles(0, 0, l * angFora * (1 - fechar))
-			mover(asa.dentro, ombro, escala, muda)
-			mover(asa.fora, punho, escala, muda)
-			if riscando then
-				riscar(i, (punho * CFrame.new(0.8 * l * escala, 0, 0)).Position)
+	local function girando()
+		for _, p in penas do
+			local vida = t - p.atraso
+			local pos = noGiro(p, t)
+			local dir = noGiro(p, t + 0.04) - pos
+			if dir.Magnitude < 1e-4 then
+				dir = Vector3.new(0, 0, -1)
 			end
-		end
+			-- o cabo vai na frente e a pena treme e rola com o vento
+			local cf = CFrame.lookAt(pos, pos - dir)
+				* CFrame.Angles(
+					rad(16) * sin(vida * 5.2 + p.fase),
+					rad(20) * sin(vida * 3.7 + p.fase * 2),
+					rad(40) + rad(38) * sin(vida * 2.6 + p.fase)
+				)
+			local nascer = suave(0, 0.25, vida)
+			mover(p.grupo, cf, math.max(nascer, 0.03) * p.escala, vida < 0.4)
+			p.impulso = dir / 0.04
+			p.cf = cf
 
-		-- algumas penas se soltam pelo caminho
-		if soltas < PENAS_VOO and s > 0.14 + soltas * 0.19 then
-			soltas += 1
-			soltarPena(pos, t, 0.9)
-		end
-
-		if s >= 1 then
-			guardado = true
-			for _, g in { corpo, asas[1].dentro, asas[1].fora, asas[2].dentro, asas[2].fora } do
-				for _, p in g do
-					p.part:Destroy()
+			if p.rastro and vida > 0.3 and t >= p.proximoRisco then
+				p.proximoRisco = t + 0.035
+				local antes = p.ultima
+				p.ultima = pos
+				if antes and (pos - antes).Magnitude > 0.02 then
+					local comprimento = (pos - antes).Magnitude * 1.1
+					local g: Grupo = {}
+					novaPeca(pasta, g, "Part", Vector3.new(0.04, 0.04, comprimento), CFrame.identity, tom(cor, 0.7))
+					table.insert(rastros, {
+						part = g[1].part,
+						cf = CFrame.lookAt((antes + pos) / 2, pos),
+						comprimento = comprimento,
+						nasceu = t,
+					})
 				end
 			end
-			table.clear(partes)
-			table.clear(cframes)
-			soltarLascas(pos, t, 7, 4)
-			for i = 1, PENAS_ESPIRAL do
-				table.insert(espiral, {
-					grupo = criarPena(pasta, tom(cor, rng:NextNumber(-0.3, 0.35))),
-					angulo = (i / PENAS_ESPIRAL) * math.pi * 2,
-					altura = rng:NextNumber(1.2, 2.6),
-					nasceu = t,
-				})
+		end
+	end
+
+	local function caindo()
+		for _, p in penas do
+			local vida = t - T_SOLTAR - p.atraso * 0.5
+			if p.sumiu then
+				continue
 			end
-			if op.aoGuardar then
-				task.spawn(op.aoGuardar)
+			if vida >= VIDA_QUEDA then
+				p.sumiu = true
+				for _, peca in p.grupo do
+					peca.part:Destroy()
+				end
+				continue
+			end
+			vida = math.max(vida, 0)
+			local corrido = t - T_SOLTAR
+			-- segue no embalo do giro, freada pelo ar, e cai balançando como folha
+			local solta = suave(0.1, 0.8, vida)
+			local ang = p.fase + vida * 4.4
+			local p0 = p.cf.Position
+			local pos = p0
+				+ p.impulso * ((1 - exp(-3.2 * corrido)) / 3.2)
+				+ Vector3.new(cos(p.fase), 0, sin(p.fase)) * (0.4 * (sin(ang) - sin(p.fase)) * solta)
+			local y = math.max(pos.Y - p.queda * (vida - (1 - exp(-3 * vida)) / 3), chao + 0.06)
+			local noAr = clamp((y - chao - 0.06) / 0.5, 0, 1)
+			local queda = CFrame.Angles(0, p.fase + corrido * 1.1, 0)
+				* CFrame.Angles(rad(18) * sin(ang * 0.7) * noAr, 0, rad(42) * cos(ang) * noAr)
+			local rot = p.cf.Rotation:Lerp(queda, suave(0, 0.6, corrido))
+			mover(p.grupo, rot + Vector3.new(pos.X, y, pos.Z), p.escala, false)
+			local some = suave(VIDA_QUEDA - 0.5, VIDA_QUEDA, vida)
+			if some > 0 then
+				for _, peca in p.grupo do
+					peca.part.Transparency = some
+				end
 			end
 		end
 	end
 
-	local function particulas()
+	local function detalhes()
 		for i = #rastros, 1, -1 do
 			local r = rastros[i]
 			local vida = (t - r.nasceu) / VIDA_RASTRO
@@ -409,27 +316,11 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 				r.part:Destroy()
 				table.remove(rastros, i)
 			else
-				local w = 0.05 * (1 - vida)
+				local w = 0.04 * (1 - vida)
 				r.part.Size = Vector3.new(w, w, r.comprimento)
-				r.part.Transparency = 0.15 + 0.6 * vida
+				r.part.Transparency = 0.2 + 0.6 * vida
 				table.insert(partes, r.part)
 				table.insert(cframes, r.cf)
-			end
-		end
-		for i = #espiral, 1, -1 do
-			local e = espiral[i]
-			local vida = (t - e.nasceu) / T_ESPIRAL
-			-- abre rápido, sobe girando e perde força
-			local k = 1 - (1 - math.min(vida, 1)) ^ 2
-			local ang = e.angulo + k * rad(250)
-			local raio = 0.9 + 1.2 * k
-			local centro = raiz.Position
-			local pos = centro + Vector3.new(cos(ang) * raio, -0.6 + (e.altura + 0.6) * k, sin(ang) * raio)
-			local cf = CFrame.lookAt(pos, pos + Vector3.new(-sin(ang), 0.5 * (1 - k), cos(ang))) * CFrame.Angles(0, 0, rad(35))
-			mover(e.grupo, cf, math.max(suave(0, 0.25, vida), 0.05) * TAMANHO, vida < 0.35)
-			if vida >= 1 then
-				soltarPena(pos, t, 0.35, e.grupo, cf)
-				table.remove(espiral, i)
 			end
 		end
 		for i = #lascas, 1, -1 do
@@ -439,77 +330,42 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 				l.grupo[1].part:Destroy()
 				table.remove(lascas, i)
 			else
-				local recuo = if l.juntar then VIDA_LASCA - vida else vida
-				local pos = l.pos + l.impulso * ((1 - exp(-6 * recuo)) / 6 * 2) - Vector3.new(0, 3 * recuo * recuo, 0)
-				local e = 1 - (vida / VIDA_LASCA) ^ 2
-				if l.juntar then
-					e = suave(VIDA_LASCA - T_JUNTAR, VIDA_LASCA - T_JUNTAR + 0.1, vida) * (1 - 0.5 * vida / VIDA_LASCA)
-				end
-				mover(l.grupo, CFrame.new(pos) * CFrame.Angles(vida * l.giro, vida * l.giro * 0.7, 0), math.max(e, 0.05), true)
-			end
-		end
-		for i = #penas, 1, -1 do
-			local p = penas[i]
-			local vida = t - p.nasceu
-			if vida >= VIDA_PENA then
-				for _, peca in p.grupo do
-					peca.part:Destroy()
-				end
-				table.remove(penas, i)
-			else
-				-- impulso freado pelo ar + queda com velocidade limite + balanço de folha
-				local solta = suave(0.15, 0.7, vida)
-				local ang = p.fase + vida * 4.6
-				local lado = Vector3.new(cos(p.giro), 0, sin(p.giro))
-				local pos = p.pos
-					+ p.impulso * ((1 - exp(-4 * vida)) / 4 * 2.2)
-					+ lado * (sin(ang) * 0.38 * solta)
-				local caiu = p.queda * (vida - (1 - exp(-3 * vida)) / 3) - math.abs(cos(ang)) * 0.1 * solta
-				local y = math.max(pos.Y - caiu, chao + 0.05)
-				local noAr = clamp((y - chao - 0.05) / 0.5, 0, 1)
-				local cf = CFrame.new(pos.X, y, pos.Z)
-					* CFrame.Angles(0, p.giro + vida * 0.9, 0)
-					* CFrame.Angles(rad(18) * sin(ang * 0.7) * noAr, 0, rad(42) * cos(ang) * noAr)
-				if p.cfInicial then
-					-- veio da espiral: passa aos poucos para a queda, sem tranco
-					cf = (p.cfInicial.Rotation:Lerp(cf.Rotation, suave(0, 0.35, vida))) + cf.Position
-				end
-				mover(p.grupo, cf, p.escala * TAMANHO, vida < 0.05)
-				local some = suave(VIDA_PENA - 0.4, VIDA_PENA, vida)
-				if some > 0 then
-					for _, peca in p.grupo do
-						peca.part.Transparency = some
-					end
-				end
+				local pos = l.pos + l.impulso * ((1 - exp(-6 * vida)) / 3) - Vector3.new(0, 3 * vida * vida, 0)
+				local cf = CFrame.new(pos) * CFrame.Angles(vida * l.giro, vida * l.giro * 0.7, 0)
+				mover(l.grupo, cf, math.max(1 - (vida / VIDA_LASCA) ^ 2, 0.05), true)
 			end
 		end
 	end
 
-	soltarLascas(nascimento, T_JUNTAR - VIDA_LASCA, 8, 7, true)
-	local nasceu = false
-
+	local conexao: RBXScriptConnection
 	local function quadro(dt: number)
 		t += dt
-		if not raiz:IsDescendantOf(workspace) or (t >= T_FIM) or (guardado and #penas == 0 and #lascas == 0 and #rastros == 0 and #espiral == 0) then
-			encerrar()
+		if not raiz:IsDescendantOf(workspace) or t >= T_SOLTAR + VIDA_QUEDA + 0.3 then
+			conexao:Disconnect()
+			pasta:Destroy()
+			if not soltou and op.aoSoltar then
+				task.spawn(op.aoSoltar)
+			end
 			return
 		end
 		table.clear(partes)
 		table.clear(cframes)
-		if not nasceu and t >= T_JUNTAR then
-			nasceu = true
-			soltarLascas(nascimento, t, 7, 4)
-			for _ = 1, PENAS_CAPTURA do
-				soltarPena(nascimento, t, 2)
+		if t < T_SOLTAR then
+			girando()
+		else
+			if not soltou then
+				soltou = true
+				if op.aoSoltar then
+					task.spawn(op.aoSoltar)
+				end
 			end
+			caindo()
 		end
-		if not guardado then
-			passaro(dt)
-		end
-		particulas()
+		detalhes()
 		workspace:BulkMoveTo(partes, cframes, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 
+	soltarLascas(origem, 8, 4)
 	conexao = RunService.PreRender:Connect(quadro)
 	quadro(1 / 240) -- posiciona tudo antes do primeiro quadro aparecer
 end
