@@ -4,11 +4,13 @@
 
 	Animação de captura de pássaro raro: penas low poly em volta do jogador.
 	1. As penas estouram no ponto da captura e são puxadas para o jogador.
-	2. Dois anéis giram em sentidos opostos, com uma onda passando por eles.
+	2. Três anéis giram, um no sentido contrário, com uma onda passando por eles.
 	3. O redemoinho aperta, acelera e sobe em coluna acima da cabeça.
 	4. Estoura no alto, e as penas caem balançando como folhas e somem.
 
-	Não precisa de mesh, textura nem upload: tudo é montado com WedgeParts.
+	PRECISA das penas do Blender: importe Penas.glb no Studio (Import 3D) e
+	deixe o modelo "Penas" em ReplicatedStorage, com as MeshParts PenaGrande,
+	PenaMedia e Penugem dentro. Cada pena é uma peça só.
 	Roda só no CLIENTE.
 
 	Uso:
@@ -21,12 +23,18 @@
 		})
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 -- AJUSTES ---------------------------------------------------------------
-local PENAS_GRANDES = 12 -- anel de fora
-local PENAS_PEQUENAS = 18 -- anel de dentro, no sentido contrário (modelo mais leve)
-local TAMANHO = 1.3 -- tamanho das penas
+-- quantidade, comprimento em studs, distância (x RAIO), sentido do giro, ritmo e queda de cada tipo
+local TIPOS = {
+	{ nome = "PenaGrande", quantas = 36, comprimento = 1.5, raio = 1.1, sentido = -1, ritmo = 1, queda = 2.4 },
+	{ nome = "PenaMedia", quantas = 44, comprimento = 0.95, raio = 0.82, sentido = 1, ritmo = 1.2, queda = 2.1 },
+	{ nome = "Penugem", quantas = 50, comprimento = 0.5, raio = 1.3, sentido = -1, ritmo = 0.75, queda = 1.5 },
+}
+local PONTA_INVERTIDA = false -- mude para true se as penas voarem de trás para a frente
+local TAMANHO = 1 -- multiplica o tamanho de todas as penas
 local RAIO = 2.3 -- distância das penas até o jogador, em studs
 local VELOCIDADE = 3.6 -- velocidade do giro
 local FORCA_ESTOURO = 6 -- o quanto as penas se abrem no final
@@ -80,75 +88,21 @@ local function novaPeca(pasta: Instance, grupo: Grupo, classe: string, size: Vec
 	table.insert(grupo, { part = p, offset = offset, size = size })
 end
 
--- Qualquer triângulo = dois wedges encostados.
-local function triangulo(pasta: Instance, grupo: Grupo, a: Vector3, b: Vector3, c: Vector3, cor: Color3)
-	local ab, ac, bc = b - a, c - a, c - b
-	local abd, acd, bcd = ab:Dot(ab), ac:Dot(ac), bc:Dot(bc)
-	if abd > acd and abd > bcd then
-		a, c = c, a
-	elseif acd > bcd and acd > abd then
-		a, b = b, a
-	end
-	ab, ac, bc = b - a, c - a, c - b
-
-	local direita = ac:Cross(ab).Unit
-	local cima = bc:Cross(direita).Unit
-	local tras = bc.Unit
-	local altura = math.abs(ab:Dot(cima))
-	local l1, l2 = math.abs(ab:Dot(tras)), math.abs(ac:Dot(tras))
-
-	if l1 > 0.005 then
-		novaPeca(pasta, grupo, "WedgePart", Vector3.new(ESPESSURA, altura, l1),
-			CFrame.fromMatrix((a + b) / 2, direita, cima, tras), cor)
-	end
-	if l2 > 0.005 then
-		novaPeca(pasta, grupo, "WedgePart", Vector3.new(ESPESSURA, altura, l2),
-			CFrame.fromMatrix((a + c) / 2, -direita, cima, -tras), cor)
-	end
-end
-
--- Pena com a ponta para -Z: lâmina comprida e curva, um lado estreito e liso,
--- o outro mais largo e com um corte na borda, penugem clara perto do cabo.
-local function criarPena(pasta: Instance, cor: Color3): Grupo
-	local g: Grupo = {}
-	local function v(x: number, y: number, z: number)
-		return Vector3.new(x, y, z)
-	end
-	-- linha central, da base até a ponta
-	local base, c1, c2, ponta = v(0, 0, 0.4), v(0, 0.06, 0.08), v(0.015, 0.05, -0.3), v(0.08, -0.05, -0.72)
-
-	local claro, escuro = tom(cor, 0.12), tom(cor, -0.18)
-	-- lado estreito
-	local e1, e2 = v(0.075, 0.075, 0.12), v(0.1, 0.05, -0.42)
-	triangulo(pasta, g, base, e1, c1, tom(claro, 0.5))
-	triangulo(pasta, g, c1, e1, c2, claro)
-	triangulo(pasta, g, e1, e2, c2, claro)
-	triangulo(pasta, g, e2, ponta, c2, tom(claro, -0.25))
-	-- lado largo, com o corte entre l2 e l3
-	local l1, l2, corte, l3 = v(-0.12, 0.085, 0.16), v(-0.15, 0.09, -0.1), v(-0.06, 0.07, -0.12), v(-0.125, 0.06, -0.36)
-	triangulo(pasta, g, base, l1, c1, tom(escuro, 0.5))
-	triangulo(pasta, g, l1, l2, c1, escuro)
-	triangulo(pasta, g, l2, corte, c1, escuro)
-	triangulo(pasta, g, c1, corte, c2, escuro)
-	triangulo(pasta, g, corte, l3, c2, tom(escuro, -0.1))
-	triangulo(pasta, g, l3, ponta, c2, tom(escuro, -0.3))
-	-- cabo
-	novaPeca(pasta, g, "Part", Vector3.new(0.024, 0.024, 0.52),
-		CFrame.lookAt(v(0, 0.025, 0.32), v(0, 0.075, 0.08)), tom(cor, 0.75))
-	return g
-end
-
--- Versão simples para as penas pequenas: quatro triângulos.
-local function criarPenaPequena(pasta: Instance, cor: Color3): Grupo
-	local g: Grupo = {}
-	local base, meio, ponta = Vector3.new(0, 0, 0.36), Vector3.new(0, 0.03, -0.05), Vector3.new(0.05, -0.04, -0.5)
-	for _, lado in { -1, 1 } do
-		local c = if lado == 1 then tom(cor, 0.12) else tom(cor, -0.18)
-		local aba = Vector3.new(0.12 * lado, 0.07, -0.12)
-		triangulo(pasta, g, base, aba, meio, tom(c, 0.45))
-		triangulo(pasta, g, aba, ponta, meio, c)
-	end
-	return g
+-- Copia a malha do Blender já no comprimento pedido, não importa a unidade da importação.
+local function criarPena(pasta: Instance, modelo: MeshPart, comprimento: number, cor: Color3): Grupo
+	local p = modelo:Clone()
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.CastShadow = false
+	p.Color = cor
+	local s = modelo.Size
+	local size = s * (comprimento / math.max(s.X, s.Y, s.Z))
+	p.Size = size
+	p.Parent = pasta
+	local giro = if PONTA_INVERTIDA then CFrame.Angles(0, math.pi, 0) else CFrame.identity
+	return { { part = p, offset = giro, size = size } }
 end
 
 -- EFEITO ----------------------------------------------------------------
@@ -158,7 +112,11 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 	local op: Opcoes = opcoes or {}
 	local raiz = personagem and personagem:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local camera = workspace.CurrentCamera
-	if not raiz or (camera and (camera.CFrame.Position - raiz.Position).Magnitude > DISTANCIA_MAXIMA) then
+	local modelos = ReplicatedStorage:FindFirstChild("Penas")
+	if not modelos then
+		warn("[CapturaRara] Falta o modelo Penas em ReplicatedStorage (importe o Penas.glb).")
+	end
+	if not modelos or not raiz or (camera and (camera.CFrame.Position - raiz.Position).Magnitude > DISTANCIA_MAXIMA) then
 		if op.aoSoltar then
 			task.spawn(op.aoSoltar)
 		end
@@ -183,37 +141,38 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 	local lascas, rastros = {}, {}
 
 	local penas = {}
-	local function novaPena(grande: boolean, i: number, total: number)
-		local f = (i - 0.5) / total
-		local corPena = tom(cor, rng:NextNumber(-0.3, 0.3))
-		local ang = rng:NextNumber(0, math.pi * 2)
-		table.insert(penas, {
-			grupo = if grande then criarPena(pasta, corPena) else criarPenaPequena(pasta, corPena),
-			atraso = f * 0.35 + (if grande then 0 else 0.1),
-			-- o ângulo áureo espalha as penas sem formar fileiras
-			angulo = i * 2.39996,
-			sentido = if grande then -1 else 1,
-			nivel = f,
-			altura = -2 + 4.3 * f,
-			raio = (if grande then RAIO * 1.08 else RAIO * 0.78) * rng:NextNumber(0.9, 1.1),
-			ritmo = (if grande then 1 else 1.25) * rng:NextNumber(0.9, 1.12),
-			fase = rng:NextNumber(0, 6.28),
-			escala = TAMANHO * (if grande then rng:NextNumber(0.85, 1.15) else rng:NextNumber(0.55, 0.8)),
-			queda = if grande then rng:NextNumber(2.1, 2.7) else rng:NextNumber(1.6, 2.3),
-			estouro = Vector3.new(cos(ang) * 1.9, rng:NextNumber(0.6, 2.2), sin(ang) * 1.9),
-			rastro = grande and i % 3 == 0,
-			proximoRisco = 0,
-			ultima = nil :: Vector3?,
-			cf = CFrame.identity,
-			impulso = Vector3.zero,
-			sumiu = false,
-		})
-	end
-	for i = 1, PENAS_GRANDES do
-		novaPena(true, i, PENAS_GRANDES)
-	end
-	for i = 1, PENAS_PEQUENAS do
-		novaPena(false, i, PENAS_PEQUENAS)
+	for _, tipo in TIPOS do
+		local modelo = modelos:FindFirstChild(tipo.nome, true)
+		if not modelo or not modelo:IsA("MeshPart") then
+			warn("[CapturaRara] Não achei a MeshPart " .. tipo.nome .. " dentro de Penas.")
+			continue
+		end
+		for i = 1, tipo.quantas do
+			local f = (i - 0.5) / tipo.quantas
+			local ang = rng:NextNumber(0, math.pi * 2)
+			table.insert(penas, {
+				-- a malha escurece a cor na ponta, então a cor entra um pouco mais clara
+				grupo = criarPena(pasta, modelo, tipo.comprimento, tom(cor, rng:NextNumber(-0.15, 0.4))),
+				atraso = rng:NextNumber(0, 0.4),
+				-- o ângulo áureo espalha as penas sem formar fileiras
+				angulo = i * 2.39996,
+				sentido = tipo.sentido,
+				nivel = f,
+				altura = -2 + 4.3 * f,
+				raio = RAIO * tipo.raio * rng:NextNumber(0.85, 1.15),
+				ritmo = tipo.ritmo * rng:NextNumber(0.9, 1.12),
+				fase = rng:NextNumber(0, 6.28),
+				escala = TAMANHO * rng:NextNumber(0.75, 1.15),
+				queda = tipo.queda * rng:NextNumber(0.85, 1.15),
+				estouro = Vector3.new(cos(ang) * 1.9, rng:NextNumber(0.6, 2.2), sin(ang) * 1.9),
+				rastro = tipo.nome == "PenaGrande" and i % 6 == 0,
+				proximoRisco = 0,
+				ultima = nil :: Vector3?,
+				cf = CFrame.identity,
+				impulso = Vector3.zero,
+				sumiu = false,
+			})
+		end
 	end
 
 	local function soltarLascas(pos: Vector3, quantas: number, forca: number)
