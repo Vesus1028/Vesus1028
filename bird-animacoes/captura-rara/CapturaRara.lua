@@ -3,9 +3,10 @@
 	CapturaRara  (ModuleScript)  ->  ReplicatedStorage
 
 	Animação de captura de pássaro raro: penas low poly em volta do jogador.
-	1. As penas saem do ponto da captura e são puxadas para o jogador.
-	2. Giram em volta dele como num redemoinho leve, cada uma no seu ritmo.
-	3. Fecham um pouco o círculo, se soltam, caem balançando e somem.
+	1. As penas estouram no ponto da captura e são puxadas para o jogador.
+	2. Dois anéis giram em sentidos opostos, com uma onda passando por eles.
+	3. O redemoinho aperta, acelera e sobe em coluna acima da cabeça.
+	4. Estoura no alto, e as penas caem balançando como folhas e somem.
 
 	Não precisa de mesh, textura nem upload: tudo é montado com WedgeParts.
 	Roda só no CLIENTE.
@@ -23,17 +24,20 @@
 local RunService = game:GetService("RunService")
 
 -- AJUSTES ---------------------------------------------------------------
-local QUANTIDADE = 14 -- número de penas
+local PENAS_GRANDES = 12 -- anel de fora
+local PENAS_PEQUENAS = 18 -- anel de dentro, no sentido contrário (modelo mais leve)
 local TAMANHO = 1.3 -- tamanho das penas
 local RAIO = 2.3 -- distância das penas até o jogador, em studs
 local VELOCIDADE = 3.6 -- velocidade do giro
+local FORCA_ESTOURO = 6 -- o quanto as penas se abrem no final
 local COR_PADRAO = Color3.fromRGB(214, 48, 74)
 local DISTANCIA_MAXIMA = 150 -- além disso da câmera, nem cria o efeito
 
 -- TEMPOS (segundos) -----------------------------------------------------
-local T_CHEGAR = 0.8 -- do ponto da captura até o círculo
-local T_SOLTAR = 3.2 -- as penas param de girar e caem
-local VIDA_QUEDA = 2.1
+local T_CHEGAR = 1 -- do ponto da captura até o círculo
+local T_SUBIR = 2.9 -- o redemoinho começa a apertar e subir
+local T_SOLTAR = 4.1 -- estoura no alto e as penas caem
+local VIDA_QUEDA = 2.7
 local VIDA_LASCA = 0.45
 local VIDA_RASTRO = 0.3
 
@@ -134,6 +138,19 @@ local function criarPena(pasta: Instance, cor: Color3): Grupo
 	return g
 end
 
+-- Versão simples para as penas pequenas: quatro triângulos.
+local function criarPenaPequena(pasta: Instance, cor: Color3): Grupo
+	local g: Grupo = {}
+	local base, meio, ponta = Vector3.new(0, 0, 0.36), Vector3.new(0, 0.03, -0.05), Vector3.new(0.05, -0.04, -0.5)
+	for _, lado in { -1, 1 } do
+		local c = if lado == 1 then tom(cor, 0.12) else tom(cor, -0.18)
+		local aba = Vector3.new(0.12 * lado, 0.07, -0.12)
+		triangulo(pasta, g, base, aba, meio, tom(c, 0.45))
+		triangulo(pasta, g, aba, ponta, meio, c)
+	end
+	return g
+end
+
 -- EFEITO ----------------------------------------------------------------
 local CapturaRara = {}
 
@@ -166,26 +183,37 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 	local lascas, rastros = {}, {}
 
 	local penas = {}
-	for i = 1, QUANTIDADE do
-		local f = (i - 0.5) / QUANTIDADE
+	local function novaPena(grande: boolean, i: number, total: number)
+		local f = (i - 0.5) / total
+		local corPena = tom(cor, rng:NextNumber(-0.3, 0.3))
+		local ang = rng:NextNumber(0, math.pi * 2)
 		table.insert(penas, {
-			grupo = criarPena(pasta, tom(cor, rng:NextNumber(-0.3, 0.3))),
-			atraso = f * 0.35,
+			grupo = if grande then criarPena(pasta, corPena) else criarPenaPequena(pasta, corPena),
+			atraso = f * 0.35 + (if grande then 0 else 0.1),
 			-- o ângulo áureo espalha as penas sem formar fileiras
 			angulo = i * 2.39996,
+			sentido = if grande then -1 else 1,
+			nivel = f,
 			altura = -2 + 4.3 * f,
-			raio = RAIO * rng:NextNumber(0.85, 1.15),
-			ritmo = rng:NextNumber(0.88, 1.15),
+			raio = (if grande then RAIO * 1.08 else RAIO * 0.78) * rng:NextNumber(0.9, 1.1),
+			ritmo = (if grande then 1 else 1.25) * rng:NextNumber(0.9, 1.12),
 			fase = rng:NextNumber(0, 6.28),
-			escala = TAMANHO * rng:NextNumber(0.8, 1.15),
-			queda = rng:NextNumber(1.9, 2.6),
-			rastro = i % 3 == 0,
+			escala = TAMANHO * (if grande then rng:NextNumber(0.85, 1.15) else rng:NextNumber(0.55, 0.8)),
+			queda = if grande then rng:NextNumber(2.1, 2.7) else rng:NextNumber(1.6, 2.3),
+			estouro = Vector3.new(cos(ang) * 1.9, rng:NextNumber(0.6, 2.2), sin(ang) * 1.9),
+			rastro = grande and i % 3 == 0,
 			proximoRisco = 0,
 			ultima = nil :: Vector3?,
 			cf = CFrame.identity,
 			impulso = Vector3.zero,
 			sumiu = false,
 		})
+	end
+	for i = 1, PENAS_GRANDES do
+		novaPena(true, i, PENAS_GRANDES)
+	end
+	for i = 1, PENAS_PEQUENAS do
+		novaPena(false, i, PENAS_PEQUENAS)
 	end
 
 	local function soltarLascas(pos: Vector3, quantas: number, forca: number)
@@ -219,17 +247,20 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 	-- Posição de uma pena no redemoinho, num instante qualquer.
 	local function noGiro(p, quando: number): Vector3
 		local vida = math.max(quando - p.atraso, 0)
-		local chegou = 1 - (1 - clamp(vida / T_CHEGAR, 0, 1)) ^ 3
-		local apertar = suave(T_SOLTAR - 0.7, T_SOLTAR, quando)
-		local ang = p.angulo - (vida * VELOCIDADE * p.ritmo + apertar * 1.1)
-		local raio = p.raio * (1 - 0.28 * apertar) + 0.16 * sin(vida * 2.3 + p.fase)
+		local chegada = clamp(vida / T_CHEGAR, 0, 1)
+		local chegou = suave(0, 1, chegada)
+		local apertar = suave(T_SUBIR, T_SOLTAR, quando)
+		local ang = p.angulo + p.sentido * (vida * VELOCIDADE * p.ritmo + apertar * 4.5)
+		local onda = 0.35 * sin(quando * 3.4 - p.nivel * 5) * (1 - apertar)
+		local raio = p.raio * (1 - 0.45 * apertar) + onda
 		local y = p.altura
 			+ 0.22 * sin(vida * 2.9 + p.fase) -- sobe e desce
-			+ 0.3 * sin(ang) -- círculo levemente inclinado
-			+ 0.5 * apertar
+			+ 0.3 * sin(ang) * p.sentido -- anéis inclinados para lados opostos
+		-- na coluna, todas sobem para perto e acima da cabeça
+		y += (1.1 + p.nivel * 2 - y) * apertar
 		local alvo = (raiz :: BasePart).Position + Vector3.new(cos(ang) * raio, math.max(y, -2.6), sin(ang) * raio)
-		-- na chegada, faz um arco em vez de vir em linha reta
-		return origem:Lerp(alvo, chegou) + Vector3.new(0, 1.1 * sin(chegou * math.pi), 0)
+		-- na captura estoura para fora e só depois é puxada para o jogador
+		return origem:Lerp(alvo, chegou) + p.estouro * sin(chegada ^ 0.6 * math.pi)
 	end
 
 	local function girando()
@@ -355,6 +386,17 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 		else
 			if not soltou then
 				soltou = true
+				local centro = raiz.Position
+				for _, p in penas do
+					local fora = p.cf.Position - centro
+					fora = Vector3.new(fora.X, 0, fora.Z)
+					fora = if fora.Magnitude > 0.01 then fora.Unit else Vector3.new(1, 0, 0)
+					-- abre para fora e para cima, guardando um pouco do giro
+					p.impulso = fora * (FORCA_ESTOURO * rng:NextNumber(0.65, 1.15))
+						+ p.impulso * 0.2
+						+ Vector3.new(0, rng:NextNumber(1.5, 4.5), 0)
+				end
+				soltarLascas(centro + Vector3.new(0, 2.6, 0), 12, 6)
 				if op.aoSoltar then
 					task.spawn(op.aoSoltar)
 				end
@@ -365,7 +407,7 @@ function CapturaRara.tocar(personagem: Model, opcoes: Opcoes?)
 		workspace:BulkMoveTo(partes, cframes, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 
-	soltarLascas(origem, 8, 4)
+	soltarLascas(origem, 10, 5)
 	conexao = RunService.PreRender:Connect(quadro)
 	quadro(1 / 240) -- posiciona tudo antes do primeiro quadro aparecer
 end
